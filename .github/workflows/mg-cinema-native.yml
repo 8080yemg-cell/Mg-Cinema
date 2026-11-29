@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-cinema-0.1.18-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-cinema-0.1.19-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-cinema-
             ${{ runner.os }}-gradle-
@@ -89,8 +89,8 @@ jobs:
                   applicationId "com.magai.mgcinema"
                   minSdk 19
                   targetSdk 34
-                  versionCode 18
-                  versionName "0.1.18"
+                  versionCode 19
+                  versionName "0.1.19"
                   multiDexEnabled true
               }
 
@@ -319,7 +319,7 @@ jobs:
                               <TextView
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
-                                  android:text="Mg Cinema v0.1.18"
+                                  android:text="Mg Cinema v0.1.19"
                                   android:textColor="#FFFFFF"
                                   android:textSize="20sp"
                                   android:textStyle="bold" />
@@ -329,7 +329,7 @@ jobs:
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
                                   android:layout_marginTop="2dp"
-                                  android:text="v0.1.18 • Mag"
+                                  android:text="v0.1.19 • Mag"
                                   android:textColor="#C4B5FD"
                                   android:textSize="11sp" />
                           </LinearLayout>
@@ -501,6 +501,58 @@ jobs:
 
                   </LinearLayout>
               </ScrollView>
+
+              <!-- عارض صور مدمج داخل التطبيق للبروجيكتور والهاتف -->
+              <FrameLayout
+                  android:id="@+id/photoViewerOverlay"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:background="#EE05060A"
+                  android:clickable="true"
+                  android:focusable="true"
+                  android:visibility="gone">
+
+                  <ImageView
+                      android:id="@+id/ivFullPhoto"
+                      android:layout_width="match_parent"
+                      android:layout_height="match_parent"
+                      android:layout_gravity="center"
+                      android:adjustViewBounds="true"
+                      android:scaleType="fitCenter" />
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_gravity="top"
+                      android:background="#99090B10"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal"
+                      android:padding="12dp">
+
+                      <Button
+                          android:id="@+id/btnClosePhoto"
+                          android:layout_width="wrap_content"
+                          android:layout_height="40dp"
+                          android:background="@drawable/tv_focus_btn"
+                          android:focusable="true"
+                          android:paddingHorizontal="16dp"
+                          android:text="✕ إغلاق"
+                          android:textColor="#FFFFFF"
+                          android:textSize="13sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tvPhotoTitle"
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="12dp"
+                          android:layout_weight="1"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:textColor="#FFFFFF"
+                          android:textSize="14sp" />
+                  </LinearLayout>
+              </FrameLayout>
           </FrameLayout>
           EOF
 
@@ -528,6 +580,7 @@ jobs:
           import android.view.ViewGroup;
           import android.widget.Button;
           import android.widget.EditText;
+          import android.widget.FrameLayout;
           import android.widget.ImageView;
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
@@ -558,14 +611,16 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
 
-              private static final String APP_VERSION = "0.1.18";
+              private static final String APP_VERSION = "0.1.19";
               private static final String DEFAULT_SERVER_IP = "192.168.1.200";
 
               private EditText etServerIp, etServerPort;
-              private TextView tvServerBadge, tvCurrentPath, tvVersionInfo;
-              private Button btnToggleView, btnConnect, btnAutoScan;
+              private TextView tvServerBadge, tvCurrentPath, tvVersionInfo, tvPhotoTitle;
+              private Button btnToggleView, btnConnect, btnAutoScan, btnClosePhoto;
               private LinearLayout dynamicListContainer, savedServersBar;
               private ScrollView mainScroll;
+              private FrameLayout photoViewerOverlay;
+              private ImageView ivFullPhoto;
               private View glowLayer;
               private SharedPreferences prefs;
 
@@ -612,6 +667,10 @@ jobs:
                   savedServersBar = findViewById(R.id.savedServersBar);
                   mainScroll = findViewById(R.id.mainScroll);
                   glowLayer = findViewById(R.id.glowLayer);
+                  photoViewerOverlay = findViewById(R.id.photoViewerOverlay);
+                  ivFullPhoto = findViewById(R.id.ivFullPhoto);
+                  tvPhotoTitle = findViewById(R.id.tvPhotoTitle);
+                  btnClosePhoto = findViewById(R.id.btnClosePhoto);
                   ImageView ivBrandLogo = findViewById(R.id.ivBrandLogo);
 
                   ivBrandLogo.setImageResource(R.mipmap.ic_launcher);
@@ -627,6 +686,8 @@ jobs:
                   Button btnBackDir = findViewById(R.id.btnBackDir);
 
                   setupScrollAmbientLighting();
+
+                  btnClosePhoto.setOnClickListener(v -> hidePhotoViewer());
 
                   btnConnect.setOnClickListener(v -> {
                       normalizeInputFields();
@@ -666,6 +727,27 @@ jobs:
 
                   btnConnect.requestFocus();
                   fetchDirectory(currentSubPath);
+              }
+
+              private void openPhotoInViewer(final String title, final String fullUrl) {
+                  photoViewerOverlay.setVisibility(View.VISIBLE);
+                  tvPhotoTitle.setText(title);
+                  ivFullPhoto.setImageBitmap(null);
+                  btnClosePhoto.requestFocus();
+
+                  mediaWorkerPool.submit(() -> {
+                      Bitmap fullBmp = downloadBitmap(fullUrl, 1280);
+                      runOnUiThread(() -> {
+                          if (photoViewerOverlay.getVisibility() == View.VISIBLE && fullBmp != null) {
+                              ivFullPhoto.setImageBitmap(fullBmp);
+                          }
+                      });
+                  });
+              }
+
+              private void hidePhotoViewer() {
+                  photoViewerOverlay.setVisibility(View.GONE);
+                  ivFullPhoto.setImageBitmap(null);
               }
 
               private String extractRelPathFromTarget(MediaEntry entry, String parentSubPath) {
@@ -1258,7 +1340,7 @@ jobs:
                   for (final MediaEntry item : list) {
                       String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
                       CardHolder holder = createCardView("🖼️", item.name, "عرض الصورة");
-                      holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, "image/*"));
+                      holder.card.setOnClickListener(v -> openPhotoInViewer(item.name, fullUrl));
                       mediaWorkerPool.submit(() -> {
                           Bitmap bmp = downloadBitmap(fullUrl, 420);
                           if (bmp != null) {
@@ -1451,12 +1533,18 @@ jobs:
                   if (event.getAction() == KeyEvent.ACTION_DOWN) {
                       int code = event.getKeyCode();
                       if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                          if (photoViewerOverlay != null && photoViewerOverlay.getVisibility() == View.VISIBLE) {
+                              hidePhotoViewer();
+                              return true;
+                          }
                           if (!currentSubPath.isEmpty()) {
                               int slash = currentSubPath.lastIndexOf('/');
                               currentSubPath = (slash > 0) ? currentSubPath.substring(0, slash) : "";
                               fetchDirectory(currentSubPath);
                               return true;
                           }
+                      } else if (photoViewerOverlay != null && photoViewerOverlay.getVisibility() == View.VISIBLE) {
+                          return super.dispatchKeyEvent(event);
                       } else if (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_UP
                               || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                           View currentFocus = getCurrentFocus();
@@ -1593,10 +1681,10 @@ jobs:
             grep -E "FAILURE:|Execution failed for task|Caused by:|error:" -A 4 build.log | tail -n 60 || true
             exit $EXIT_CODE
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.18.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.19.apk"
 
       - name: Upload Mg Cinema APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-cinema-native-apk
-          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.18.apk
+          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.19.apk
