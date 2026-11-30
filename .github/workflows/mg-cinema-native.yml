@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-cinema-0.1.19-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-cinema-0.1.20-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-cinema-
             ${{ runner.os }}-gradle-
@@ -89,8 +89,8 @@ jobs:
                   applicationId "com.magai.mgcinema"
                   minSdk 19
                   targetSdk 34
-                  versionCode 19
-                  versionName "0.1.19"
+                  versionCode 20
+                  versionName "0.1.20"
                   multiDexEnabled true
               }
 
@@ -319,7 +319,7 @@ jobs:
                               <TextView
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
-                                  android:text="Mg Cinema v0.1.19"
+                                  android:text="Mg Cinema v0.1.20"
                                   android:textColor="#FFFFFF"
                                   android:textSize="20sp"
                                   android:textStyle="bold" />
@@ -329,7 +329,7 @@ jobs:
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
                                   android:layout_marginTop="2dp"
-                                  android:text="v0.1.19 • Mag"
+                                  android:text="v0.1.20 • Mag"
                                   android:textColor="#C4B5FD"
                                   android:textSize="11sp" />
                           </LinearLayout>
@@ -390,6 +390,23 @@ jobs:
                               android:textColorHint="#8B82A8"
                               android:textSize="13sp" />
                       </LinearLayout>
+
+                      <EditText
+                          android:id="@+id/etServerPassword"
+                          android:layout_width="match_parent"
+                          android:layout_height="44dp"
+                          android:layout_marginTop="8dp"
+                          android:background="@drawable/tv_focus_btn"
+                          android:focusable="true"
+                          android:focusableInTouchMode="true"
+                          android:hint="كلمة مرور السيرفر (إن كانت مفعّلة في Mg Server)"
+                          android:imeOptions="actionDone"
+                          android:inputType="textPassword"
+                          android:maxLines="1"
+                          android:paddingHorizontal="12dp"
+                          android:textColor="#FFFFFF"
+                          android:textColorHint="#8B82A8"
+                          android:textSize="13sp" />
 
                       <LinearLayout
                           android:layout_width="match_parent"
@@ -502,7 +519,6 @@ jobs:
                   </LinearLayout>
               </ScrollView>
 
-              <!-- عارض صور مدمج داخل التطبيق للبروجيكتور والهاتف -->
               <FrameLayout
                   android:id="@+id/photoViewerOverlay"
                   android:layout_width="match_parent"
@@ -585,6 +601,7 @@ jobs:
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
           import android.widget.TextView;
+          import android.widget.Toast;
           import androidx.appcompat.app.AppCompatActivity;
           import org.json.JSONArray;
           import org.json.JSONObject;
@@ -611,10 +628,10 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
 
-              private static final String APP_VERSION = "0.1.19";
+              private static final String APP_VERSION = "0.1.20";
               private static final String DEFAULT_SERVER_IP = "192.168.1.200";
 
-              private EditText etServerIp, etServerPort;
+              private EditText etServerIp, etServerPort, etServerPassword;
               private TextView tvServerBadge, tvCurrentPath, tvVersionInfo, tvPhotoTitle;
               private Button btnToggleView, btnConnect, btnAutoScan, btnClosePhoto;
               private LinearLayout dynamicListContainer, savedServersBar;
@@ -657,6 +674,7 @@ jobs:
 
                   etServerIp = findViewById(R.id.etServerIp);
                   etServerPort = findViewById(R.id.etServerPort);
+                  etServerPassword = findViewById(R.id.etServerPassword);
                   tvServerBadge = findViewById(R.id.tvServerBadge);
                   tvCurrentPath = findViewById(R.id.tvCurrentPath);
                   tvVersionInfo = findViewById(R.id.tvVersionInfo);
@@ -678,6 +696,7 @@ jobs:
 
                   etServerIp.setText(prefs.getString("ip", DEFAULT_SERVER_IP));
                   etServerPort.setText(prefs.getString("port", "8080"));
+                  etServerPassword.setText(prefs.getString("password", ""));
                   gridMode = prefs.getBoolean("grid_mode", true);
                   updateToggleViewLabel();
                   renderSavedServersBar();
@@ -713,8 +732,15 @@ jobs:
                       String url = buildBaseUrl() + (currentSubPath.isEmpty() ? "/" : ("/" + encodePathSegments(currentSubPath) + "/"));
                       try {
                           Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                          i.addCategory(Intent.CATEGORY_BROWSABLE);
                           startActivity(i);
-                      } catch (Exception ignored) {}
+                      } catch (Exception e) {
+                          try {
+                              startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                          } catch (Exception ignored) {
+                              Toast.makeText(this, "لا يوجد متصفح متاح على هذا الجهاز", Toast.LENGTH_SHORT).show();
+                          }
+                      }
                   });
 
                   btnBackDir.setOnClickListener(v -> {
@@ -729,6 +755,17 @@ jobs:
                   fetchDirectory(currentSubPath);
               }
 
+              private String appendAuthIfNeeded(String url) {
+                  String pw = etServerPassword != null ? etServerPassword.getText().toString() : "";
+                  if (pw.isEmpty()) return url;
+                  try {
+                      String sep = url.contains("?") ? "&" : "?";
+                      return url + sep + "pass=" + URLEncoder.encode(pw, "UTF-8");
+                  } catch (Exception e) {
+                      return url;
+                  }
+              }
+
               private void openPhotoInViewer(final String title, final String fullUrl) {
                   photoViewerOverlay.setVisibility(View.VISIBLE);
                   tvPhotoTitle.setText(title);
@@ -736,7 +773,7 @@ jobs:
                   btnClosePhoto.requestFocus();
 
                   mediaWorkerPool.submit(() -> {
-                      Bitmap fullBmp = downloadBitmap(fullUrl, 1280);
+                      Bitmap fullBmp = downloadBitmap(appendAuthIfNeeded(fullUrl), 1280);
                       runOnUiThread(() -> {
                           if (photoViewerOverlay.getVisibility() == View.VISIBLE && fullBmp != null) {
                               ivFullPhoto.setImageBitmap(fullBmp);
@@ -804,6 +841,7 @@ jobs:
               private void saveServerConfig() {
                   String ipVal = toEnglishDigits(etServerIp.getText().toString());
                   String portVal = toEnglishDigits(etServerPort.getText().toString());
+                  String passVal = etServerPassword != null ? etServerPassword.getText().toString() : "";
                   if (ipVal.isEmpty()) ipVal = DEFAULT_SERVER_IP;
                   if (portVal.isEmpty()) portVal = "8080";
 
@@ -821,6 +859,7 @@ jobs:
                   prefs.edit()
                           .putString("ip", ipVal)
                           .putString("port", portVal)
+                          .putString("password", passVal)
                           .putString("saved_servers", TextUtils.join(",", history))
                           .apply();
                   renderSavedServersBar();
@@ -931,7 +970,7 @@ jobs:
                           final String candidateIp = prefix + i;
                           pool.submit(() -> {
                               if (found.get()) return;
-                              String testUrl = "http://" + candidateIp + ":" + port + "/api/media";
+                              String testUrl = appendAuthIfNeeded("http://" + candidateIp + ":" + port + "/api/media");
                               String res = httpGetText(testUrl, 900);
                               if (res != null && (res.contains("\"folders\"") || res.contains("\"items\"") || res.contains("\"files\""))) {
                                   if (found.compareAndSet(false, true)) {
@@ -972,6 +1011,7 @@ jobs:
                               builtUrl += "?path=" + URLEncoder.encode(subPath, "UTF-8");
                           } catch (Exception ignored) {}
                       }
+                      builtUrl = appendAuthIfNeeded(builtUrl);
                       final String finalApiUrl = builtUrl;
 
                       String json = httpGetText(finalApiUrl, 4500);
@@ -1021,7 +1061,7 @@ jobs:
                               renderEmptyMessage("تعذر الوصول إلى:\n" + finalApiUrl
                                       + (errDetail.isEmpty() ? "" : ("\nالسبب: " + errDetail))
                                       + "\n\n• تأكد أن تطبيق MG Server قيد التشغيل وأن زر تشغيل السيرفر مفعّل."
-                                      + "\n• إذا كانت الحماية بكلمة مرور مفعلة، افتح رابط السيرفر في المتصفح مرة واحدة لإتمام تسجيل الدخول.");
+                                      + "\n• إذا كانت الحماية بكلمة مرور مفعلة، أدخل كلمة المرور في خانة كلمة المرور واضغط اتصال.");
                           });
                       }
                   }).start();
@@ -1058,12 +1098,13 @@ jobs:
               }
 
               private Bitmap downloadBitmap(String urlStr, int maxWidth) {
-                  if (thumbCache.containsKey(urlStr)) {
-                      return thumbCache.get(urlStr);
+                  String authedUrl = appendAuthIfNeeded(urlStr);
+                  if (thumbCache.containsKey(authedUrl)) {
+                      return thumbCache.get(authedUrl);
                   }
                   HttpURLConnection conn = null;
                   try {
-                      URL url = new URL(urlStr);
+                      URL url = new URL(authedUrl);
                       conn = (HttpURLConnection) url.openConnection();
                       conn.setConnectTimeout(2500);
                       conn.setReadTimeout(4000);
@@ -1088,7 +1129,7 @@ jobs:
                           try (InputStream is2 = conn.getInputStream()) {
                               Bitmap bmp = BitmapFactory.decodeStream(is2, null, opts);
                               if (bmp != null) {
-                                  thumbCache.put(urlStr, bmp);
+                                  thumbCache.put(authedUrl, bmp);
                               }
                               return bmp;
                           }
@@ -1101,16 +1142,17 @@ jobs:
               }
 
               private Bitmap extractVideoFrameBitmap(String videoUrl) {
-                  String cacheKey = "vframe::" + videoUrl;
+                  String authedUrl = appendAuthIfNeeded(videoUrl);
+                  String cacheKey = "vframe::" + authedUrl;
                   if (thumbCache.containsKey(cacheKey)) {
                       return thumbCache.get(cacheKey);
                   }
                   MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                   try {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH) {
-                          retriever.setDataSource(videoUrl, new HashMap<String, String>());
+                          retriever.setDataSource(authedUrl, new HashMap<String, String>());
                       } else {
-                          retriever.setDataSource(videoUrl);
+                          retriever.setDataSource(authedUrl);
                       }
                       Bitmap frame = retriever.getFrameAtTime(1000000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                       if (frame == null) {
@@ -1148,6 +1190,7 @@ jobs:
                       try {
                           apiUrl += "?path=" + URLEncoder.encode(subRel, "UTF-8");
                       } catch (Exception ignored) {}
+                      apiUrl = appendAuthIfNeeded(apiUrl);
 
                       String json = httpGetText(apiUrl, 2200);
                       String directThumbUrl = null;
@@ -1165,7 +1208,7 @@ jobs:
                                   JSONObject o = arr.getJSONObject(i);
                                   String fname = o.optString("name", "");
                                   String rawUrl = !o.optString("url", "").isEmpty() ? o.optString("url") : o.optString("path", "");
-                                  String full = buildBaseUrl() + (rawUrl.startsWith("/") ? rawUrl : ("/" + rawUrl));
+                                  String full = appendAuthIfNeeded(buildBaseUrl() + (rawUrl.startsWith("/") ? rawUrl : ("/" + rawUrl)));
                                   String mType = normalizeMediaType(fname, o.optString("type", "").toLowerCase());
                                   String lower = fname.toLowerCase();
                                   if ("image".equals(mType)) {
@@ -1302,7 +1345,7 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("🎬 الفيديوهات (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
+                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
                       CardHolder holder = createCardView("🎬", item.name, "تشغيل الفيديو");
                       holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, "video/*"));
                       mediaWorkerPool.submit(() -> {
@@ -1325,7 +1368,7 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("🎵 الصوتيات (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
+                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
                       CardHolder holder = createCardView("🎵", item.name, "تشغيل الصوت");
                       holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, guessIntentMime(item.name, "audio")));
                       groupCards.add(holder.card);
@@ -1361,7 +1404,7 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("📄 ملفات PDF (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
+                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
                       CardHolder holder = createCardView("📄", item.name, "فتح وقراءة PDF");
                       holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, "application/pdf"));
                       groupCards.add(holder.card);
@@ -1374,7 +1417,7 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader(title + " (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
+                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
                       CardHolder holder = createCardView(icon, item.name, "فتح عبر السيرفر");
                       holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, guessIntentMime(item.name, item.type)));
                       groupCards.add(holder.card);
@@ -1681,10 +1724,10 @@ jobs:
             grep -E "FAILURE:|Execution failed for task|Caused by:|error:" -A 4 build.log | tail -n 60 || true
             exit $EXIT_CODE
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.19.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.20.apk"
 
       - name: Upload Mg Cinema APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-cinema-native-apk
-          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.19.apk
+          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.20.apk
