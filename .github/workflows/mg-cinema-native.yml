@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-cinema-0.1.20-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-cinema-0.1.21-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-cinema-
             ${{ runner.os }}-gradle-
@@ -89,8 +89,8 @@ jobs:
                   applicationId "com.magai.mgcinema"
                   minSdk 19
                   targetSdk 34
-                  versionCode 20
-                  versionName "0.1.20"
+                  versionCode 21
+                  versionName "0.1.21"
                   multiDexEnabled true
               }
 
@@ -237,6 +237,7 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
               <uses-feature android:name="android.software.leanback" android:required="false" />
               <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -319,7 +320,7 @@ jobs:
                               <TextView
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
-                                  android:text="Mg Cinema v0.1.20"
+                                  android:text="Mg Cinema v0.1.21"
                                   android:textColor="#FFFFFF"
                                   android:textSize="20sp"
                                   android:textStyle="bold" />
@@ -329,7 +330,7 @@ jobs:
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
                                   android:layout_marginTop="2dp"
-                                  android:text="v0.1.20 • Mag"
+                                  android:text="v0.1.21 • Mag"
                                   android:textColor="#C4B5FD"
                                   android:textSize="11sp" />
                           </LinearLayout>
@@ -523,7 +524,7 @@ jobs:
                   android:id="@+id/photoViewerOverlay"
                   android:layout_width="match_parent"
                   android:layout_height="match_parent"
-                  android:background="#EE05060A"
+                  android:background="#F205060A"
                   android:clickable="true"
                   android:focusable="true"
                   android:visibility="gone">
@@ -540,7 +541,7 @@ jobs:
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:layout_gravity="top"
-                      android:background="#99090B10"
+                      android:background="#BB090B10"
                       android:gravity="center_vertical"
                       android:orientation="horizontal"
                       android:padding="12dp">
@@ -568,6 +569,42 @@ jobs:
                           android:textColor="#FFFFFF"
                           android:textSize="14sp" />
                   </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_gravity="bottom"
+                      android:background="#BB090B10"
+                      android:gravity="center"
+                      android:orientation="horizontal"
+                      android:padding="12dp">
+
+                      <Button
+                          android:id="@+id/btnPrevPhoto"
+                          android:layout_width="0dp"
+                          android:layout_height="42dp"
+                          android:layout_marginEnd="8dp"
+                          android:layout_weight="1"
+                          android:background="@drawable/tv_focus_btn"
+                          android:focusable="true"
+                          android:text="⬅️ السابقة"
+                          android:textColor="#FFFFFF"
+                          android:textSize="13sp"
+                          android:textStyle="bold" />
+
+                      <Button
+                          android:id="@+id/btnNextPhoto"
+                          android:layout_width="0dp"
+                          android:layout_height="42dp"
+                          android:layout_marginStart="8dp"
+                          android:layout_weight="1"
+                          android:background="@drawable/tv_focus_btn"
+                          android:focusable="true"
+                          android:text="التالية ➡️"
+                          android:textColor="#FFFFFF"
+                          android:textSize="13sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
               </FrameLayout>
           </FrameLayout>
           EOF
@@ -577,6 +614,8 @@ jobs:
 
           import android.animation.ArgbEvaluator;
           import android.animation.ValueAnimator;
+          import android.app.AlertDialog;
+          import android.app.DownloadManager;
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
@@ -589,6 +628,7 @@ jobs:
           import android.net.wifi.WifiManager;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Environment;
           import android.text.TextUtils;
           import android.view.Gravity;
           import android.view.KeyEvent;
@@ -620,6 +660,7 @@ jobs:
           import java.util.HashMap;
           import java.util.LinkedHashSet;
           import java.util.List;
+          import java.util.Locale;
           import java.util.Map;
           import java.util.Set;
           import java.util.concurrent.ExecutorService;
@@ -628,12 +669,12 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
 
-              private static final String APP_VERSION = "0.1.20";
+              private static final String APP_VERSION = "0.1.21";
               private static final String DEFAULT_SERVER_IP = "192.168.1.200";
 
               private EditText etServerIp, etServerPort, etServerPassword;
               private TextView tvServerBadge, tvCurrentPath, tvVersionInfo, tvPhotoTitle;
-              private Button btnToggleView, btnConnect, btnAutoScan, btnClosePhoto;
+              private Button btnToggleView, btnConnect, btnAutoScan, btnClosePhoto, btnPrevPhoto, btnNextPhoto;
               private LinearLayout dynamicListContainer, savedServersBar;
               private ScrollView mainScroll;
               private FrameLayout photoViewerOverlay;
@@ -647,6 +688,8 @@ jobs:
               private final List<View> focusableCards = new ArrayList<>();
               private List<MediaEntry> lastFolders = new ArrayList<>();
               private List<MediaEntry> lastItems = new ArrayList<>();
+              private final List<MediaEntry> currentFolderImages = new ArrayList<>();
+              private int activePhotoIndex = -1;
               private boolean hasLoadedOnce = false;
               private String lastHttpError = "";
 
@@ -657,11 +700,13 @@ jobs:
                   final String name;
                   final String urlOrPath;
                   final String type;
+                  final long sizeBytes;
 
-                  MediaEntry(String name, String urlOrPath, String type) {
+                  MediaEntry(String name, String urlOrPath, String type, long sizeBytes) {
                       this.name = name;
                       this.urlOrPath = urlOrPath;
                       this.type = type;
+                      this.sizeBytes = sizeBytes;
                   }
               }
 
@@ -689,6 +734,8 @@ jobs:
                   ivFullPhoto = findViewById(R.id.ivFullPhoto);
                   tvPhotoTitle = findViewById(R.id.tvPhotoTitle);
                   btnClosePhoto = findViewById(R.id.btnClosePhoto);
+                  btnPrevPhoto = findViewById(R.id.btnPrevPhoto);
+                  btnNextPhoto = findViewById(R.id.btnNextPhoto);
                   ImageView ivBrandLogo = findViewById(R.id.ivBrandLogo);
 
                   ivBrandLogo.setImageResource(R.mipmap.ic_launcher);
@@ -707,6 +754,8 @@ jobs:
                   setupScrollAmbientLighting();
 
                   btnClosePhoto.setOnClickListener(v -> hidePhotoViewer());
+                  btnPrevPhoto.setOnClickListener(v -> stepPhotoBy(-1));
+                  btnNextPhoto.setOnClickListener(v -> stepPhotoBy(1));
 
                   btnConnect.setOnClickListener(v -> {
                       normalizeInputFields();
@@ -766,25 +815,200 @@ jobs:
                   }
               }
 
-              private void openPhotoInViewer(final String title, final String fullUrl) {
-                  photoViewerOverlay.setVisibility(View.VISIBLE);
-                  tvPhotoTitle.setText(title);
-                  ivFullPhoto.setImageBitmap(null);
-                  btnClosePhoto.requestFocus();
+              private String buildFullMediaUrl(MediaEntry entry) {
+                  String raw = entry.urlOrPath == null ? "" : entry.urlOrPath.trim();
+                  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                      return appendAuthIfNeeded(raw);
+                  }
+                  String pathPart = raw.startsWith("/") ? raw : ("/" + raw);
+                  return appendAuthIfNeeded(buildBaseUrl() + pathPart);
+              }
 
+              private void openPhotoSequenceAt(int index) {
+                  if (currentFolderImages.isEmpty() || index < 0 || index >= currentFolderImages.size()) return;
+                  activePhotoIndex = index;
+                  MediaEntry entry = currentFolderImages.get(activePhotoIndex);
+                  String fullUrl = buildFullMediaUrl(entry);
+
+                  photoViewerOverlay.setVisibility(View.VISIBLE);
+                  tvPhotoTitle.setText("(" + (activePhotoIndex + 1) + "/" + currentFolderImages.size() + ") " + entry.name);
+
+                  Bitmap cached = thumbCache.get(fullUrl);
+                  ivFullPhoto.setImageBitmap(cached);
+                  btnNextPhoto.requestFocus();
+
+                  final int targetIdx = activePhotoIndex;
                   mediaWorkerPool.submit(() -> {
-                      Bitmap fullBmp = downloadBitmap(appendAuthIfNeeded(fullUrl), 1280);
+                      Bitmap fullBmp = downloadBitmap(fullUrl, 1440);
                       runOnUiThread(() -> {
-                          if (photoViewerOverlay.getVisibility() == View.VISIBLE && fullBmp != null) {
+                          if (photoViewerOverlay.getVisibility() == View.VISIBLE && activePhotoIndex == targetIdx && fullBmp != null) {
                               ivFullPhoto.setImageBitmap(fullBmp);
                           }
                       });
                   });
               }
 
+              private void stepPhotoBy(int delta) {
+                  if (currentFolderImages.isEmpty() || activePhotoIndex < 0) return;
+                  int next = (activePhotoIndex + delta + currentFolderImages.size()) % currentFolderImages.size();
+                  openPhotoSequenceAt(next);
+              }
+
               private void hidePhotoViewer() {
                   photoViewerOverlay.setVisibility(View.GONE);
                   ivFullPhoto.setImageBitmap(null);
+                  activePhotoIndex = -1;
+              }
+
+              private void handleDirectItemClick(MediaEntry item, int photoIndexIfImage) {
+                  String fullUrl = buildFullMediaUrl(item);
+                  if ("image".equals(item.type) && photoIndexIfImage >= 0) {
+                      openPhotoSequenceAt(photoIndexIfImage);
+                  } else if ("pdf".equals(item.type)) {
+                      openMediaIntent(fullUrl, "application/pdf");
+                  } else if ("apk".equals(item.type) || item.name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                      startFileDownload(item.name, fullUrl, "application/vnd.android.package-archive");
+                  } else if ("video".equals(item.type)) {
+                      openMediaIntent(fullUrl, "video/*");
+                  } else if ("audio".equals(item.type)) {
+                      openMediaIntent(fullUrl, guessIntentMime(item.name, "audio"));
+                  } else {
+                      openMediaIntent(fullUrl, guessIntentMime(item.name, item.type));
+                  }
+              }
+
+              private void showFileLongPressMenu(final MediaEntry item) {
+                  final String fullUrl = buildFullMediaUrl(item);
+                  final boolean isImage = "image".equals(item.type);
+                  final boolean isPdf = "pdf".equals(item.type);
+                  final boolean isApk = "apk".equals(item.type) || item.name.toLowerCase(Locale.ROOT).endsWith(".apk");
+
+                  final List<String> labels = new ArrayList<>();
+                  if (isImage) {
+                      labels.add("فتح في برنامج نظام (معرض الصور)");
+                  } else if (isPdf) {
+                      labels.add("فتح في عارض PDF بالنظام");
+                  } else if (isApk) {
+                      labels.add("تثبيت التطبيق (APK)");
+                      labels.add("تنزيل ملف APK");
+                  } else {
+                      labels.add("فتح");
+                  }
+                  labels.add("خصائص الملف");
+
+                  new AlertDialog.Builder(this)
+                          .setTitle(item.name)
+                          .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                              String chosen = labels.get(which);
+                              if ("فتح في برنامج نظام (معرض الصور)".equals(chosen)) {
+                                  openMediaIntent(fullUrl, guessIntentMime(item.name, "image"));
+                              } else if ("فتح في عارض PDF بالنظام".equals(chosen)) {
+                                  openMediaIntent(fullUrl, "application/pdf");
+                              } else if ("تثبيت التطبيق (APK)".equals(chosen)) {
+                                  openMediaIntent(fullUrl, "application/vnd.android.package-archive");
+                              } else if ("تنزيل ملف APK".equals(chosen)) {
+                                  startFileDownload(item.name, fullUrl, "application/vnd.android.package-archive");
+                              } else if ("فتح".equals(chosen)) {
+                                  openMediaIntent(fullUrl, guessIntentMime(item.name, item.type));
+                              } else if ("خصائص الملف".equals(chosen)) {
+                                  showFilePropertiesDialog(item, fullUrl);
+                              }
+                          })
+                          .show();
+              }
+
+              private void showFilePropertiesDialog(final MediaEntry item, final String fullUrl) {
+                  String initialSize = item.sizeBytes > 0 ? formatBytes(item.sizeBytes) : "جاري التحقق...";
+                  String baseInfo = "الاسم: " + item.name
+                          + "\nالنوع: " + describeTypeArabic(item.type, item.name)
+                          + "\nالحجم: " + initialSize
+                          + "\nالمسار: /" + (currentSubPath.isEmpty() ? item.name : (currentSubPath + "/" + item.name))
+                          + "\nالرابط: " + fullUrl;
+
+                  final AlertDialog dialog = new AlertDialog.Builder(this)
+                          .setTitle("خصائص الملف")
+                          .setMessage(baseInfo)
+                          .setPositiveButton("إغلاق", null)
+                          .create();
+                  dialog.show();
+
+                  if (item.sizeBytes <= 0) {
+                      mediaWorkerPool.submit(() -> {
+                          long fetchedSize = probeRemoteFileSize(fullUrl);
+                          if (fetchedSize > 0) {
+                              String updated = "الاسم: " + item.name
+                                      + "\nالنوع: " + describeTypeArabic(item.type, item.name)
+                                      + "\nالحجم: " + formatBytes(fetchedSize)
+                                      + "\nالمسار: /" + (currentSubPath.isEmpty() ? item.name : (currentSubPath + "/" + item.name))
+                                      + "\nالرابط: " + fullUrl;
+                              runOnUiThread(() -> {
+                                  if (dialog.isShowing()) {
+                                      dialog.setMessage(updated);
+                                  }
+                              });
+                          }
+                      });
+                  }
+              }
+
+              private long probeRemoteFileSize(String urlStr) {
+                  HttpURLConnection conn = null;
+                  try {
+                      URL url = new URL(urlStr);
+                      conn = (HttpURLConnection) url.openConnection();
+                      conn.setConnectTimeout(2000);
+                      conn.setReadTimeout(2500);
+                      conn.setRequestMethod("HEAD");
+                      long len = conn.getContentLengthLong();
+                      if (len > 0) return len;
+                  } catch (Exception ignored) {
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                  }
+                  return -1L;
+              }
+
+              private String describeTypeArabic(String type, String name) {
+                  String l = name.toLowerCase(Locale.ROOT);
+                  if ("image".equals(type)) return "صورة";
+                  if ("pdf".equals(type) || l.endsWith(".pdf")) return "مستند PDF";
+                  if ("apk".equals(type) || l.endsWith(".apk")) return "حزمة تطبيق Android (APK)";
+                  if ("video".equals(type)) return "فيديو";
+                  if ("audio".equals(type)) return "ملف صوتي";
+                  return "ملف (" + type + ")";
+              }
+
+              private String formatBytes(long bytes) {
+                  if (bytes < 1024L) return bytes + " B";
+                  double kb = bytes / 1024.0;
+                  if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb);
+                  double mb = kb / 1024.0;
+                  if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb);
+                  double gb = mb / 1024.0;
+                  return String.format(Locale.US, "%.2f GB", gb);
+              }
+
+              private void startFileDownload(String fileName, String fullUrl, String mimeType) {
+                  try {
+                      DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                      if (dm != null) {
+                          DownloadManager.Request req = new DownloadManager.Request(Uri.parse(fullUrl));
+                          req.setTitle(fileName);
+                          req.setDescription("تنزيل عبر Mg Cinema");
+                          if (!TextUtils.isEmpty(mimeType)) {
+                              req.setMimeType(mimeType);
+                          }
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.HONEYCOMB) {
+                              req.allowScanningByMediaScanner();
+                              req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                          }
+                          req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                          dm.enqueue(req);
+                          Toast.makeText(this, "بدأ تنزيل: " + fileName, Toast.LENGTH_SHORT).show();
+                          return;
+                      }
+                  } catch (Exception ignored) {}
+                  openMediaIntent(fullUrl, mimeType);
               }
 
               private String extractRelPathFromTarget(MediaEntry entry, String parentSubPath) {
@@ -1026,7 +1250,8 @@ jobs:
                                       JSONObject o = arrF.getJSONObject(i);
                                       String name = o.optString("name", "");
                                       String target = !o.optString("url", "").isEmpty() ? o.optString("url") : o.optString("path", "");
-                                      if (!name.isEmpty()) folders.add(new MediaEntry(name, target, "folder"));
+                                      long sz = o.optLong("size", -1L);
+                                      if (!name.isEmpty()) folders.add(new MediaEntry(name, target, "folder", sz));
                                   }
                               }
                               JSONArray arrI = root.has("items") ? root.getJSONArray("items")
@@ -1035,9 +1260,10 @@ jobs:
                                   JSONObject o = arrI.getJSONObject(i);
                                   String name = o.optString("name", "");
                                   String target = !o.optString("url", "").isEmpty() ? o.optString("url") : o.optString("path", "");
-                                  String rawType = o.optString("type", "").toLowerCase();
+                                  String rawType = o.optString("type", "").toLowerCase(Locale.ROOT);
+                                  long sz = o.optLong("size", -1L);
                                   String resolvedType = normalizeMediaType(name, rawType);
-                                  if (!name.isEmpty()) items.add(new MediaEntry(name, target, resolvedType));
+                                  if (!name.isEmpty()) items.add(new MediaEntry(name, target, resolvedType, sz));
                               }
                           } catch (Exception e) {
                               lastHttpError = "JSON Parse Error: " + e.getMessage();
@@ -1098,16 +1324,15 @@ jobs:
               }
 
               private Bitmap downloadBitmap(String urlStr, int maxWidth) {
-                  String authedUrl = appendAuthIfNeeded(urlStr);
-                  if (thumbCache.containsKey(authedUrl)) {
-                      return thumbCache.get(authedUrl);
+                  if (thumbCache.containsKey(urlStr)) {
+                      return thumbCache.get(urlStr);
                   }
                   HttpURLConnection conn = null;
                   try {
-                      URL url = new URL(authedUrl);
+                      URL url = new URL(urlStr);
                       conn = (HttpURLConnection) url.openConnection();
                       conn.setConnectTimeout(2500);
-                      conn.setReadTimeout(4000);
+                      conn.setReadTimeout(4500);
                       conn.setRequestMethod("GET");
                       if (conn.getResponseCode() == 200) {
                           BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -1119,7 +1344,7 @@ jobs:
 
                           conn = (HttpURLConnection) url.openConnection();
                           conn.setConnectTimeout(2500);
-                          conn.setReadTimeout(4000);
+                          conn.setReadTimeout(4500);
                           BitmapFactory.Options opts = new BitmapFactory.Options();
                           int sample = 1;
                           while (bounds.outWidth / (sample * 2) >= maxWidth) {
@@ -1129,7 +1354,7 @@ jobs:
                           try (InputStream is2 = conn.getInputStream()) {
                               Bitmap bmp = BitmapFactory.decodeStream(is2, null, opts);
                               if (bmp != null) {
-                                  thumbCache.put(authedUrl, bmp);
+                                  thumbCache.put(urlStr, bmp);
                               }
                               return bmp;
                           }
@@ -1142,17 +1367,16 @@ jobs:
               }
 
               private Bitmap extractVideoFrameBitmap(String videoUrl) {
-                  String authedUrl = appendAuthIfNeeded(videoUrl);
-                  String cacheKey = "vframe::" + authedUrl;
+                  String cacheKey = "vframe::" + videoUrl;
                   if (thumbCache.containsKey(cacheKey)) {
                       return thumbCache.get(cacheKey);
                   }
                   MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                   try {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH) {
-                          retriever.setDataSource(authedUrl, new HashMap<String, String>());
+                          retriever.setDataSource(videoUrl, new HashMap<String, String>());
                       } else {
-                          retriever.setDataSource(authedUrl);
+                          retriever.setDataSource(videoUrl);
                       }
                       Bitmap frame = retriever.getFrameAtTime(1000000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                       if (frame == null) {
@@ -1209,8 +1433,8 @@ jobs:
                                   String fname = o.optString("name", "");
                                   String rawUrl = !o.optString("url", "").isEmpty() ? o.optString("url") : o.optString("path", "");
                                   String full = appendAuthIfNeeded(buildBaseUrl() + (rawUrl.startsWith("/") ? rawUrl : ("/" + rawUrl)));
-                                  String mType = normalizeMediaType(fname, o.optString("type", "").toLowerCase());
-                                  String lower = fname.toLowerCase();
+                                  String mType = normalizeMediaType(fname, o.optString("type", "").toLowerCase(Locale.ROOT));
+                                  String lower = fname.toLowerCase(Locale.ROOT);
                                   if ("image".equals(mType)) {
                                       if (firstImageUrl == null) firstImageUrl = full;
                                       if (lower.contains("thumb") || lower.contains("cover") || lower.contains("folder")) {
@@ -1258,7 +1482,7 @@ jobs:
 
               private String normalizeMediaType(String name, String rawType) {
                   if ("folder".equals(rawType)) return "folder";
-                  String l = name.toLowerCase();
+                  String l = name.toLowerCase(Locale.ROOT);
                   if ("audio".equals(rawType) || "sound".equals(rawType) || "music".equals(rawType)
                           || l.endsWith(".mp3") || l.endsWith(".m4a") || l.endsWith(".wav")
                           || l.endsWith(".ogg") || l.endsWith(".flac") || l.endsWith(".aac")
@@ -1278,12 +1502,16 @@ jobs:
                   if ("pdf".equals(rawType) || l.endsWith(".pdf")) {
                       return "pdf";
                   }
+                  if ("apk".equals(rawType) || l.endsWith(".apk")) {
+                      return "apk";
+                  }
                   return rawType.isEmpty() ? "other" : rawType;
               }
 
               private void renderEmptyMessage(String msg) {
                   dynamicListContainer.removeAllViews();
                   focusableCards.clear();
+                  currentFolderImages.clear();
                   TextView tv = new TextView(this);
                   tv.setText(msg);
                   tv.setTextColor(0xFFE5E7EB);
@@ -1296,6 +1524,7 @@ jobs:
               private void renderEntries(List<MediaEntry> folders, List<MediaEntry> items) {
                   dynamicListContainer.removeAllViews();
                   focusableCards.clear();
+                  currentFolderImages.clear();
 
                   currentGridColumns = gridMode ? 3 : 1;
 
@@ -1319,25 +1548,38 @@ jobs:
                   List<MediaEntry> audios = new ArrayList<>();
                   List<MediaEntry> images = new ArrayList<>();
                   List<MediaEntry> pdfs = new ArrayList<>();
-                  List<MediaEntry> apksAndOthers = new ArrayList<>();
+                  List<MediaEntry> apks = new ArrayList<>();
+                  List<MediaEntry> others = new ArrayList<>();
 
                   for (MediaEntry m : items) {
                       if ("video".equals(m.type)) videos.add(m);
                       else if ("audio".equals(m.type)) audios.add(m);
-                      else if ("image".equals(m.type)) images.add(m);
-                      else if ("pdf".equals(m.type)) pdfs.add(m);
-                      else apksAndOthers.add(m);
+                      else if ("image".equals(m.type)) {
+                          images.add(m);
+                          currentFolderImages.add(m);
+                      } else if ("pdf".equals(m.type)) pdfs.add(m);
+                      else if ("apk".equals(m.type) || m.name.toLowerCase(Locale.ROOT).endsWith(".apk")) apks.add(m);
+                      else others.add(m);
                   }
 
                   addVideoGroup(videos);
                   addAudioGroup(audios);
                   addImageGroup(images);
                   addPdfGroup(pdfs);
-                  addGenericGroup("📦 ملفات APK وأخرى", "📦", apksAndOthers);
+                  addApkGroup(apks);
+                  addGenericGroup("📎 ملفات أخرى", "📎", others);
 
                   if (folders.isEmpty() && items.isEmpty()) {
                       renderEmptyMessage("المجلد فارغ حالياً.\nضع ملفات أو مجلدات داخل مجلد MG Server ثم اضغط اتصال.");
                   }
+              }
+
+              private void bindItemActions(CardHolder holder, final MediaEntry item, final int photoIndexIfImage) {
+                  holder.card.setOnClickListener(v -> handleDirectItemClick(item, photoIndexIfImage));
+                  holder.card.setOnLongClickListener(v -> {
+                      showFileLongPressMenu(item);
+                      return true;
+                  });
               }
 
               private void addVideoGroup(List<MediaEntry> list) {
@@ -1345,9 +1587,9 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("🎬 الفيديوهات (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
-                      CardHolder holder = createCardView("🎬", item.name, "تشغيل الفيديو");
-                      holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, "video/*"));
+                      String fullUrl = buildFullMediaUrl(item);
+                      CardHolder holder = createCardView("🎬", item.name, "تشغيل • مطول: خصائص");
+                      bindItemActions(holder, item, -1);
                       mediaWorkerPool.submit(() -> {
                           Bitmap frame = extractVideoFrameBitmap(fullUrl);
                           if (frame != null) {
@@ -1368,9 +1610,8 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("🎵 الصوتيات (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
-                      CardHolder holder = createCardView("🎵", item.name, "تشغيل الصوت");
-                      holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, guessIntentMime(item.name, "audio")));
+                      CardHolder holder = createCardView("🎵", item.name, "تشغيل • مطول: خصائص");
+                      bindItemActions(holder, item, -1);
                       groupCards.add(holder.card);
                   }
                   attachCards(groupCards);
@@ -1380,10 +1621,12 @@ jobs:
                   if (list.isEmpty()) return;
                   dynamicListContainer.addView(createSectionHeader("🖼️ الصور (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
-                  for (final MediaEntry item : list) {
-                      String fullUrl = buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath));
-                      CardHolder holder = createCardView("🖼️", item.name, "عرض الصورة");
-                      holder.card.setOnClickListener(v -> openPhotoInViewer(item.name, fullUrl));
+                  for (int i = 0; i < list.size(); i++) {
+                      final MediaEntry item = list.get(i);
+                      final int seqIdx = i;
+                      String fullUrl = buildFullMediaUrl(item);
+                      CardHolder holder = createCardView("🖼️", item.name, "عرض تسلسلي • مطول: نظام/خصائص");
+                      bindItemActions(holder, item, seqIdx);
                       mediaWorkerPool.submit(() -> {
                           Bitmap bmp = downloadBitmap(fullUrl, 420);
                           if (bmp != null) {
@@ -1404,9 +1647,20 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader("📄 ملفات PDF (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
-                      CardHolder holder = createCardView("📄", item.name, "فتح وقراءة PDF");
-                      holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, "application/pdf"));
+                      CardHolder holder = createCardView("📄", item.name, "فتح PDF • مطول: خصائص");
+                      bindItemActions(holder, item, -1);
+                      groupCards.add(holder.card);
+                  }
+                  attachCards(groupCards);
+              }
+
+              private void addApkGroup(List<MediaEntry> list) {
+                  if (list.isEmpty()) return;
+                  dynamicListContainer.addView(createSectionHeader("📦 تطبيقات Android (APK) (" + list.size() + ")"));
+                  List<View> groupCards = new ArrayList<>();
+                  for (final MediaEntry item : list) {
+                      CardHolder holder = createCardView("📦", item.name, "تنزيل • مطول: تثبيت/خصائص");
+                      bindItemActions(holder, item, -1);
                       groupCards.add(holder.card);
                   }
                   attachCards(groupCards);
@@ -1417,9 +1671,8 @@ jobs:
                   dynamicListContainer.addView(createSectionHeader(title + " (" + list.size() + ")"));
                   List<View> groupCards = new ArrayList<>();
                   for (final MediaEntry item : list) {
-                      String fullUrl = appendAuthIfNeeded(buildBaseUrl() + (item.urlOrPath.startsWith("/") ? item.urlOrPath : ("/" + item.urlOrPath)));
-                      CardHolder holder = createCardView(icon, item.name, "فتح عبر السيرفر");
-                      holder.card.setOnClickListener(v -> openMediaIntent(fullUrl, guessIntentMime(item.name, item.type)));
+                      CardHolder holder = createCardView(icon, item.name, "فتح • مطول: خصائص");
+                      bindItemActions(holder, item, -1);
                       groupCards.add(holder.card);
                   }
                   attachCards(groupCards);
@@ -1434,7 +1687,9 @@ jobs:
                   } catch (Exception e) {
                       try {
                           startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl)));
-                      } catch (Exception ignored) {}
+                      } catch (Exception ignored) {
+                          Toast.makeText(this, "تعذر العثور على تطبيق مناسب لفتح الملف", Toast.LENGTH_SHORT).show();
+                      }
                   }
               }
 
@@ -1470,11 +1725,11 @@ jobs:
               }
 
               private String guessIntentMime(String name, String type) {
-                  String l = name.toLowerCase();
+                  String l = name.toLowerCase(Locale.ROOT);
                   if ("video".equals(type) || l.endsWith(".mp4") || l.endsWith(".mkv") || l.endsWith(".webm")) return "video/*";
                   if ("audio".equals(type) || l.endsWith(".mp3") || l.endsWith(".m4a") || l.endsWith(".wav")
                           || l.endsWith(".ogg") || l.endsWith(".flac") || l.endsWith(".aac") || l.endsWith(".opus")) return "audio/*";
-                  if ("image".equals(type) || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png")) return "image/*";
+                  if ("image".equals(type) || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp")) return "image/*";
                   if ("pdf".equals(type) || l.endsWith(".pdf")) return "application/pdf";
                   if (l.endsWith(".apk")) return "application/vnd.android.package-archive";
                   return "*/*";
@@ -1511,6 +1766,7 @@ jobs:
                   box.setBackgroundResource(R.drawable.tv_focus_item);
                   box.setFocusable(true);
                   box.setClickable(true);
+                  box.setLongClickable(true);
 
                   ImageView previewIv = new ImageView(this);
                   int imgH = gridMode ? 110 : 140;
@@ -1575,19 +1831,27 @@ jobs:
               public boolean dispatchKeyEvent(KeyEvent event) {
                   if (event.getAction() == KeyEvent.ACTION_DOWN) {
                       int code = event.getKeyCode();
-                      if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
-                          if (photoViewerOverlay != null && photoViewerOverlay.getVisibility() == View.VISIBLE) {
+                      if (photoViewerOverlay != null && photoViewerOverlay.getVisibility() == View.VISIBLE) {
+                          if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
                               hidePhotoViewer();
                               return true;
+                          } else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                              stepPhotoBy(1);
+                              return true;
+                          } else if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                              stepPhotoBy(-1);
+                              return true;
                           }
+                          return super.dispatchKeyEvent(event);
+                      }
+
+                      if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
                           if (!currentSubPath.isEmpty()) {
                               int slash = currentSubPath.lastIndexOf('/');
                               currentSubPath = (slash > 0) ? currentSubPath.substring(0, slash) : "";
                               fetchDirectory(currentSubPath);
                               return true;
                           }
-                      } else if (photoViewerOverlay != null && photoViewerOverlay.getVisibility() == View.VISIBLE) {
-                          return super.dispatchKeyEvent(event);
                       } else if (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_UP
                               || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                           View currentFocus = getCurrentFocus();
@@ -1724,10 +1988,10 @@ jobs:
             grep -E "FAILURE:|Execution failed for task|Caused by:|error:" -A 4 build.log | tail -n 60 || true
             exit $EXIT_CODE
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.20.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Cinema-v0.1.21.apk"
 
       - name: Upload Mg Cinema APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-cinema-native-apk
-          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.20.apk
+          path: MgCinemaProject/app/build/outputs/apk/debug/MG-Cinema-v0.1.21.apk
